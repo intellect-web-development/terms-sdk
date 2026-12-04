@@ -10,10 +10,10 @@ use Symfony\Contracts\HttpClient\Exception\ClientExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 /**
- * Клиент универсального сервиса Terms (юридические документы, акцепты, пояснения).
+ * Клиент универсального сервиса Terms (юридические документы и акцепты).
  *
  * Токен — персональный JWT системы (выдаёт integration-registry): сервис берёт код системы из claim `sub`
- * и работает только с данными этой системы. Коды документов и пояснений — строки `[a-z0-9_]{1,64}`, их список
+ * и работает только с данными этой системы. Коды документов — строки `[a-z0-9_]{1,64}`, их список
  * ведёт продукт, сервис кодов не знает.
  *
  * Ошибки транспорта и ответы 401/403/5xx пробрасываются исключениями Symfony HttpClient, обработка — на стороне
@@ -196,57 +196,6 @@ final readonly class TermsClient
     }
 
     /**
-     * Пройдено ли пользователем пояснение.
-     *
-     * @param int|null $requiredVersion Требуемая версия; null — сервис берёт версию по умолчанию
-     *
-     * @return AcknowledgementCheck|null null, если сервис ответил 404
-     */
-    public function acknowledgement(int $userId, string $code, ?int $requiredVersion = null): ?AcknowledgementCheck
-    {
-        $this->assertCode($code);
-
-        $options = [];
-        if (null !== $requiredVersion) {
-            $options['query'] = ['requiredVersion' => $requiredVersion];
-        }
-
-        $data = $this->requestOrNull('GET', $this->acknowledgementPath($userId, $code), $options);
-
-        if (null === $data) {
-            return null;
-        }
-
-        return new AcknowledgementCheck(
-            code: (string) $data['code'],
-            completed: (bool) $data['completed'],
-            version: isset($data['version']) ? (int) $data['version'] : null,
-        );
-    }
-
-    /** Фиксирует прохождение пояснения указанной версии */
-    public function completeAcknowledgement(
-        int $userId,
-        string $code,
-        int $version,
-        string $userAgent,
-        string $userIp,
-    ): UserAcknowledgement {
-        $this->assertCode($code);
-
-        $data = $this->request('POST', $this->acknowledgementPath($userId, $code), [
-            'json' => ['version' => $version, 'userAgent' => $userAgent, 'userIp' => $userIp],
-        ]);
-
-        return new UserAcknowledgement(
-            id: (string) $data['id'],
-            code: (string) $data['code'],
-            version: (int) $data['version'],
-            completedAt: new DateTimeImmutable((string) $data['completedAt']),
-        );
-    }
-
-    /**
      * @param array<string, mixed> $options
      *
      * @return array<string, mixed>
@@ -371,10 +320,5 @@ final readonly class TermsClient
         $this->assertCode($code);
 
         return '/users/' . $userId . '/documents/' . $code;
-    }
-
-    private function acknowledgementPath(int $userId, string $code): string
-    {
-        return '/users/' . $userId . '/acknowledgements/' . $code;
     }
 }

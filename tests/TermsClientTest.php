@@ -207,56 +207,6 @@ final class TermsClientTest extends TestCase
         $this->client('{}')->checkAcceptanceBatch([1], []);
     }
 
-    public function testAcknowledgementSendsRequiredVersionAndMapsCheck(): void
-    {
-        $check = $this->client('{"code":"rebalancing_onboarding","completed":true,"version":2}')
-            ->acknowledgement(42, 'rebalancing_onboarding', requiredVersion: 2);
-
-        self::assertSame('GET', $this->captured['method']);
-        self::assertSame('http://terms.test/api/sdk/users/42/acknowledgements/rebalancing_onboarding?requiredVersion=2', $this->captured['url']);
-        self::assertSame('rebalancing_onboarding', $check?->code);
-        self::assertTrue($check->completed);
-        self::assertSame(2, $check->version);
-    }
-
-    public function testAcknowledgementWithoutRequiredVersionHasNoQuery(): void
-    {
-        $check = $this->client('{"code":"rebalancing_onboarding","completed":false,"version":null}')
-            ->acknowledgement(42, 'rebalancing_onboarding');
-
-        self::assertSame('http://terms.test/api/sdk/users/42/acknowledgements/rebalancing_onboarding', $this->captured['url']);
-        self::assertFalse($check?->completed);
-        self::assertNull($check->version);
-    }
-
-    public function testAcknowledgementReturnsNullOn404(): void
-    {
-        $http = new MockHttpClient(new MockResponse('{}', ['http_code' => 404]));
-
-        self::assertNull((new TermsClient($http, 'http://terms.test', 't'))->acknowledgement(42, 'rebalancing_onboarding'));
-    }
-
-    public function testCompleteAcknowledgementPostsVersionAndMapsResult(): void
-    {
-        $response = '{"id":"3","code":"rebalancing_onboarding","version":2,"completedAt":"2026-11-10T12:00:00+00:00"}';
-
-        $acknowledgement = $this->client($response)->completeAcknowledgement(
-            userId: 42,
-            code: 'rebalancing_onboarding',
-            version: 2,
-            userAgent: 'UA/1.0',
-            userIp: '10.0.0.1',
-        );
-
-        self::assertSame('POST', $this->captured['method']);
-        self::assertSame('http://terms.test/api/sdk/users/42/acknowledgements/rebalancing_onboarding', $this->captured['url']);
-        self::assertSame(['version' => 2, 'userAgent' => 'UA/1.0', 'userIp' => '10.0.0.1'], $this->body());
-        self::assertSame('3', $acknowledgement->id);
-        self::assertSame('rebalancing_onboarding', $acknowledgement->code);
-        self::assertSame(2, $acknowledgement->version);
-        self::assertSame('2026-11-10T12:00:00+00:00', $acknowledgement->completedAt->format(DATE_ATOM));
-    }
-
     public function testEveryRequestSendsBearerToken(): void
     {
         $this->client('{"items":[]}')->currentDocuments(['user_agreement']);

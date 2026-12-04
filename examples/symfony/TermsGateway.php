@@ -6,7 +6,6 @@ namespace IWD\TermsSdk\Examples\Symfony;
 
 use IWD\TermsSdk\AcceptanceCheck;
 use IWD\TermsSdk\AcceptResult;
-use IWD\TermsSdk\AcknowledgementCheck;
 use IWD\TermsSdk\TermsClient;
 use Psr\Log\LoggerInterface;
 use Symfony\Contracts\HttpClient\Exception\HttpExceptionInterface;
@@ -64,15 +63,6 @@ final readonly class TermsGateway
             operation: 'checkAcceptanceBatch',
             userId: null,
             request: fn (): array => $this->termsClient->checkAcceptanceBatch($userIds, $codes),
-        );
-    }
-
-    public function acknowledgement(int $userId, string $code, ?int $requiredVersion = null): ?AcknowledgementCheck
-    {
-        return $this->call(
-            operation: 'acknowledgement',
-            userId: $userId,
-            request: fn (): ?AcknowledgementCheck => $this->termsClient->acknowledgement($userId, $code, $requiredVersion),
         );
     }
 
