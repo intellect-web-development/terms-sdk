@@ -76,14 +76,38 @@ final readonly class TermsClient
     }
 
     /**
-     * Принимает актуальную версию документа с этим кодом. Повторный акцепт ничего не меняет (`alreadyAccepted`).
+     * Принимает показанную редакцию. Без номера нужен подтверждённый переходный профиль в Terms. Повторный акцепт ничего не меняет (`alreadyAccepted`).
      * null, если документа с таким кодом нет в сервисе (404).
      */
-    public function accept(int $userId, string $code, string $userAgent, string $ip): ?AcceptResult
-    {
-        $data = $this->requestOrNull('POST', $this->documentPath($userId, $code) . '/accept', [
-            'json' => ['userAgent' => $userAgent, 'ip' => $ip],
-        ]);
+    public function accept(
+        int $userId,
+        string $code,
+        string $userAgent,
+        string $ip,
+        ?int $expectedVersion = null,
+    ): ?AcceptResult {
+        $path = $this->documentPath($userId, $code) . '/accept';
+        $body = ['userAgent' => $userAgent, 'ip' => $ip];
+        if (null !== $expectedVersion) {
+            if ($expectedVersion < 1) {
+                throw new InvalidArgumentException('Номер редакции должен быть положительным.');
+            }
+            // Старый сервер игнорирует дополнительные поля на /accept.
+            $path .= '-versioned';
+            $body['expectedVersion'] = $expectedVersion;
+        }
+
+        try {
+            $data = null !== $expectedVersion
+                ? $this->requestVersionedAccept($path, $body)
+                : $this->requestOrNull('POST', $path, ['json' => $body]);
+        } catch (ClientExceptionInterface $exception) {
+            if (409 === $exception->getResponse()->getStatusCode()) {
+                throw new VersionConflictException('Проверьте актуальную редакцию документа.', 409, $exception);
+            }
+
+            throw $exception;
+        }
 
         if (null === $data) {
             return null;
@@ -227,6 +251,33 @@ final readonly class TermsClient
 
             throw $exception;
         }
+    }
+
+    /**
+     * 404 нового маршрута на старом сервере не равен отсутствию документа и не должен давать null.
+     *
+     * @param array<string, mixed> $body
+     *
+     * @return array<string, mixed>|null
+     */
+    private function requestVersionedAccept(string $path, array $body): ?array
+    {
+        try {
+            return $this->request('POST', $path, ['json' => $body]);
+        } catch (ClientExceptionInterface $exception) {
+            $response = $exception->getResponse();
+            if (404 === $response->getStatusCode() && $this->isMissingDocument($response->getContent(false))) {
+                return null;
+            }
+
+            throw $exception;
+        }
+    }
+
+    private function isMissingDocument(string $content): bool
+    {
+        return str_contains($content, 'Document not found')
+            || str_contains($content, 'Документ не найден');
     }
 
     /**

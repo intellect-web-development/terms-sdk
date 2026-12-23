@@ -16,7 +16,7 @@ $client->createDocument('privacy_policy', version: 1, name: 'Политика', 
 $client->currentDocuments(['user_agreement', 'privacy_policy']);   // list<TermsDocument>
 
 // Акцепт, отзыв, журнал: адресация по коду, действует актуальная версия
-$client->accept(userId: 42, code: 'privacy_policy', userAgent: $ua, ip: $ip);   // AcceptResult|null
+$client->accept(userId: 42, code: 'privacy_policy', userAgent: $ua, ip: $ip, expectedVersion: $shownVersion); // AcceptResult|null
 $client->revoke(userId: 42, code: 'privacy_policy', userAgent: $ua, ip: $ip);   // RevokeResult|null
 $client->history(userId: 42, code: 'privacy_policy');                            // DocumentHistory|null
 
@@ -32,7 +32,9 @@ $client->checkAcceptanceBatch(userIds: [1, 2, 3], codes: ['user_agreement']);   
 
 Токен — персональный JWT системы (аудитория `terms`, scopes `terms:documents:{read,write}`), его выдаёт integration-registry. Сервис работает только с данными системы из claim `sub`.
 
-Ошибки: ответы 4xx/5xx и сбои транспорта пробрасываются исключениями Symfony HttpClient как есть. 404 превращается в `null` у `accept`, `revoke`, `history` (нет документа с таким кодом); у остальных методов 404 остаётся исключением `ClientExceptionInterface`. Пустой набор кодов в `checkAcceptance()` и `checkAcceptanceBatch()` даёт `InvalidArgumentException`; `currentDocuments([])` и `checkAcceptanceBatch([], …)` возвращают пустой результат без запроса.
+С версии 3.1.0 передавайте именованный `expectedVersion` из решения пользователя. При 409 клиент бросает `IWD\TermsSdk\VersionConflictException`. Загрузите документы и запросите новое решение. Без номера доступен только переходный вызов `/accept` с привязкой на стороне Terms. Не повторяйте запрос без номера при ошибке нового маршрута.
+
+Другие ответы 4xx/5xx и сбои транспорта пробрасываются исключениями Symfony HttpClient как есть. 404 превращается в `null` у `accept` без номера, `revoke`, `history` (нет документа с таким кодом). У `accept(..., expectedVersion:)` 404 даёт `null` только если Terms ответил, что документа нет. Если маршрута `/accept-versioned` нет, клиент пробрасывает `ClientExceptionInterface` и не вызывает старый `/accept`. У остальных методов 404 остаётся исключением `ClientExceptionInterface`. Пустой набор кодов в `checkAcceptance()` и `checkAcceptanceBatch()` даёт `InvalidArgumentException`; `currentDocuments([])` и `checkAcceptanceBatch([], …)` возвращают пустой результат без запроса.
 
 ## HTTP-контракт
 
@@ -42,7 +44,7 @@ $client->checkAcceptanceBatch(userIds: [1, 2, 3], codes: ['user_agreement']);   
 |---|---|---|---|
 | `createDocument` | `POST /documents` | `code`, `version`, `name`, `description`, `link` | `Document` (201 — создан, 200 — уже был) |
 | `currentDocuments` | `GET /documents/current?codes=a,b` | | `{"items": [Document]}`, несуществующие коды пропускаются |
-| `accept` | `POST /users/{userId}/documents/{code}/accept` | `userAgent`, `ip` | `{"document", "documentAcceptanceStatus", "alreadyAccepted"}`, 404 — нет документа |
+| `accept` | `POST /users/{userId}/documents/{code}/accept-versioned` | `userAgent`, `ip`, `expectedVersion` | `{"document", "documentAcceptanceStatus", "alreadyAccepted"}`, 404 — нет документа |
 | `revoke` | `POST /users/{userId}/documents/{code}/revoke` | `userAgent`, `ip` | `{"document", "documentAcceptanceStatus"}`, 404 — нет документа |
 | `history` | `GET /users/{userId}/documents/{code}/history` | | `{"document", "actions": [Action]}`, 404 — нет документа |
 | `checkAcceptance` | `GET /users/{userId}/documents/acceptance?codes=a,b` | | `{"userId", "accepted", "checkInfo": [{"code", "document", "documentAcceptanceStatus"\|null}], "missing": [{"code", "name"\|null, "reason"}]}` |
@@ -72,9 +74,12 @@ $client->checkAcceptanceBatch(userIds: [1, 2, 3], codes: ['user_agreement']);   
 
 | Класс | `serializedTypeName` | Exchange |
 |-------|----------------------|----------|
-| `Message\Command\AcceptDocumentsMessage` | `terms.command.acceptDocuments` | `terms.commands` |
+| `Message\Command\AcceptVersionedDocumentsMessage` | `terms.command.acceptDocuments.v2` | `terms.commands` |
+| `Message\Command\AcceptDocumentsMessage` (переходный) | `terms.command.acceptDocuments` | `terms.commands` |
 
-Поля: `userId`, `userAgent`, `ip`, `codes` (list<string>, документы для акцепта актуальных версий), `integrationSystemCode` (APP_SLUG продукта, по нему сервис находит Customer).
+Поля: `userId`, `userAgent`, `ip`, `codes` (list<string>, коды показанных документов), `integrationSystemCode` (APP_SLUG продукта, по нему сервис находит Customer).
+
+В новом сообщении передавайте шестым аргументом `expectedVersions`, например `['privacy_policy' => 2]`. Сохраните карту в момент решения. Повторы отправляют тот же набор. Дождитесь подтверждения через `checkAcceptance` перед открытием доступа. Устаревшая команда не записывает ни одного согласия. Если версия изменилась или согласие отозвано, запросите решение заново.
 
 Примеры wiring: [`examples/symfony/`](examples/symfony/).
 

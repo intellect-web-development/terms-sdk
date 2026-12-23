@@ -40,12 +40,12 @@ final readonly class TermsGateway
     }
 
     /** Акцепт актуальной версии документа. null, если документа с таким кодом нет в сервисе */
-    public function accept(int $userId, string $code, string $userAgent, string $ip): ?AcceptResult
+    public function accept(int $userId, string $code, string $userAgent, string $ip, int $expectedVersion): ?AcceptResult
     {
         return $this->call(
             operation: 'accept',
             userId: $userId,
-            request: fn (): ?AcceptResult => $this->termsClient->accept($userId, $code, $userAgent, $ip),
+            request: fn (): ?AcceptResult => $this->termsClient->accept($userId, $code, $userAgent, $ip, expectedVersion: $expectedVersion),
         );
     }
 

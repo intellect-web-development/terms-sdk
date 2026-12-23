@@ -7,3 +7,8 @@ services:
             $httpClient: '@http_client'
             $baseUrl: '%env(TERMS_BASE_URL)%'
             $token: '%env(PLATFORM_SERVICE_TOKEN)%'
+
+    # Для Messenger при отправке регистраций. Атрибут класса задаёт тип и транспорт.
+    IWD\TermsSdk\Message\Command\AcceptVersionedDocumentsMessage:
+        autoconfigure: true
+        autowire: false

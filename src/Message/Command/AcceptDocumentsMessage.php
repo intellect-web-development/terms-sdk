@@ -7,6 +7,7 @@ namespace IWD\TermsSdk\Message\Command;
 use Symfony\Component\Messenger\Attribute\AsMessage;
 
 /**
+ * @deprecated Используйте AcceptVersionedDocumentsMessage.
  * Команда продукта сервису Terms: принять за пользователя актуальные версии документов с указанными кодами
  * (например, документы регистрации). Продукт сам решает, какие коды принимать.
  */

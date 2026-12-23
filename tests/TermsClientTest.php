@@ -9,6 +9,10 @@ use IWD\TermsSdk\ActionType;
 use IWD\TermsSdk\MissingReason;
 use IWD\TermsSdk\Status;
 use IWD\TermsSdk\TermsClient;
+use IWD\TermsSdk\Message\Command\AcceptVersionedDocumentsMessage;
+use IWD\TermsSdk\VersionConflictException;
+use ReflectionClass;
+use Symfony\Component\Messenger\Attribute\AsMessage;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
@@ -85,6 +89,55 @@ final class TermsClientTest extends TestCase
         self::assertSame(42, $result->documentAcceptanceStatus->userId);
         self::assertSame(5, $result->documentAcceptanceStatus->documentId);
         self::assertTrue($result->alreadyAccepted);
+    }
+
+    public function testAcceptNeverSendsVersionToLegacyHandler(): void
+    {
+        $this->client('{"document":' . self::DOCUMENT . ',"documentAcceptanceStatus":' . self::STATUS . ',"alreadyAccepted":false}')
+            ->accept(userId: 42, code: 'privacy_policy', userAgent: 'UA', ip: 'ip', expectedVersion: 2);
+
+        self::assertSame('http://terms.test/api/sdk/users/42/documents/privacy_policy/accept-versioned', $this->captured['url']);
+        self::assertSame(['userAgent' => 'UA', 'ip' => 'ip', 'expectedVersion' => 2], $this->body());
+    }
+
+    public function testVersionConflictIsTyped(): void
+    {
+        $client = new TermsClient(new MockHttpClient(new MockResponse('{}', ['http_code' => 409])), 'http://terms.test', 't');
+        $this->expectException(VersionConflictException::class);
+        $client->accept(42, 'privacy_policy', 'UA', 'ip', expectedVersion: 1);
+    }
+
+    public function testOldServerHasNoFallback(): void
+    {
+        $http = new MockHttpClient([new MockResponse('{}', ['http_code' => 404])]);
+        $client = new TermsClient($http, 'http://terms.test', 't');
+
+        try {
+            $client->accept(42, 'privacy_policy', 'UA', 'ip', expectedVersion: 2);
+            self::fail('404 старого маршрута не должен выглядеть как отсутствие документа');
+        } catch (ClientExceptionInterface) {
+            self::assertSame(1, $http->getRequestsCount());
+        }
+    }
+
+    public function testVersionedAcceptReturnsNullWhenDocumentMissing(): void
+    {
+        $http = new MockHttpClient(new MockResponse('{"messages":["Document not found."]}', ['http_code' => 404]));
+
+        self::assertNull((new TermsClient($http, 'http://terms.test', 't'))->accept(42, 'privacy_policy', 'UA', 'ip', expectedVersion: 2));
+    }
+
+    public function testMessagePreservesVersionsAndUsesDistinctType(): void
+    {
+        $versions = ['a' => 1, 'b' => 2];
+        $message = new AcceptVersionedDocumentsMessage(42, 'UA', 'ip', ['a', 'b'], 'client', $versions);
+        $attribute = (new ReflectionClass($message))->getAttributes(AsMessage::class)[0]->newInstance();
+        self::assertSame('terms.command.acceptDocuments.v2', $attribute->serializedTypeName);
+        self::assertSame('terms-commands-transport', $attribute->transport);
+        self::assertSame($versions, json_decode(json_encode($message, JSON_THROW_ON_ERROR), true)['expectedVersions']);
+
+        $this->expectException(InvalidArgumentException::class);
+        new AcceptVersionedDocumentsMessage(42, 'UA', 'ip', ['a', 'b'], 'client', ['a' => 1]);
     }
 
     public function testAcceptReturnsNullWhenDocumentMissing(): void
